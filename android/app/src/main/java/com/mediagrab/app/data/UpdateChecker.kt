@@ -26,7 +26,7 @@ data class UpdateInfo(
  * MediaGrab-arm64.apk (+ APK) -> phones get the popup on next launch.
  */
 object UpdateChecker {
-    private const val OWNER = ""          // e.g. "your-github-name"
+    private const val OWNER = "emprezito" // GitHub user/org hosting MediaGrab releases
     private const val REPO = "mediagrab"
 
     suspend fun check(context: Context): UpdateInfo? = withContext(Dispatchers.IO) {

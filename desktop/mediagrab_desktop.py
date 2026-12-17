@@ -37,7 +37,7 @@ APP_VERSION = "2.2.0"
 # tag v<version> (e.g. v2.3.0) with the packaged zip/exe as a release asset.
 # Until OWNER is set the checker stays dormant. Bump APP_VERSION (and the
 # Android versionName) together for each release.
-GITHUB_OWNER = ""
+GITHUB_OWNER = "emprezito"
 GITHUB_REPO = "mediagrab"
 
 # ---------------------------------------------------------------- platform ---

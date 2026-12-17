@@ -29,7 +29,9 @@ class DownloadViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         DownloadManager.init(app)
-        checkForUpdate(manual = false) // quiet popup on launch when a newer release exists
+        // NOTE: do NOT call checkForUpdate() here - this init block runs before
+        // the StateFlow properties below are initialized (init-order NPE, v2.2.0 crash).
+        // The startup update check lives in the second init block further down.
     }
 
     val items = DownloadManager.items
@@ -85,6 +87,11 @@ class DownloadViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _updateStatus = MutableStateFlow<String?>(null)
     val updateStatus: StateFlow<String?> = _updateStatus.asStateFlow()
+
+    init {
+        // Runs AFTER all properties above are initialized (textual order) - safe to touch StateFlows.
+        checkForUpdate(manual = false) // quiet popup on launch when a newer release exists
+    }
 
     fun checkForUpdate(manual: Boolean) {
         if (_updateChecking.value) return

@@ -2,5 +2,6 @@
 <!-- FileProvider roots: only these trees may be shared via content:// URIs. -->
 <paths>
     <external-path name="downloads" path="Download/MediaGrab/" />
+    <external-files-path name="updates" path="Download/updates/" />
     <files-path name="accounts" path="accounts/" />
 </paths>

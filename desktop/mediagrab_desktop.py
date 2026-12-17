@@ -30,7 +30,7 @@ import mediagrab as core
 
 BLUE = "#0B5FFF"
 FONT = "Segoe UI"
-APP_VERSION = "2.2.2"
+APP_VERSION = "2.3.0"
 
 # --- App-update popup config (GitHub Releases) ---
 # TO ENABLE: create a public GitHub repo, set OWNER below, and for each release
@@ -715,12 +715,14 @@ class MediaGrabDesktop(ctk.CTk):
         threading.Thread(target=run, daemon=True).start()
 
     def _show_update_popup(self, info):
+        """In-app updater popup: downloads the zip inside the app (progress bar),
+        then a helper script swaps the files and relaunches - no browser/GitHub page."""
         if self._update_popup_open:
             return
         self._update_popup_open = True
         win = ctk.CTkToplevel(self)
         win.title("Update available")
-        win.geometry("460x320")
+        win.geometry("460x340")
         win.transient(self)
         try:
             win.grab_set()
@@ -736,32 +738,111 @@ class MediaGrabDesktop(ctk.CTk):
             except Exception:
                 pass
 
-        def update_now():
-            webbrowser.open(info.get("url") or info.get("page") or "")
-            close(save_dismiss=False)
-
         body = ctk.CTkFrame(win, fg_color="transparent")
         body.pack(fill="both", expand=True, padx=20, pady=16)
         ctk.CTkLabel(body, text="Update available", font=(FONT, 19, "bold")).pack(anchor="w")
-        text = f"MediaGrab {info['version']} is ready."
+        text = f"MediaGrab {info['version']} is ready. It will download inside the app, then restart automatically."
         if info.get("notes"):
-            text += "\n\n" + info["notes"][:400]
+            text += "\n\n" + info["notes"][:300]
         ctk.CTkLabel(body, text=text, font=(FONT, 13), justify="left", wraplength=400).pack(anchor="w", pady=(8, 0))
+
+        self._upd_status = ctk.CTkLabel(body, text="", font=(FONT, 12), wraplength=400, justify="left")
+        self._upd_bar = ctk.CTkProgressBar(body, mode="determinate")
+        self._upd_bar.pack(fill="x", pady=(12, 4))
+        self._upd_bar.set(0)
+        self._upd_bar.pack_forget()
+        self._upd_status.pack_forget()
+
         row = ctk.CTkFrame(body, fg_color="transparent")
         row.pack(side="bottom", anchor="e", pady=(14, 0))
-        ctk.CTkButton(row, text="Later", width=90, corner_radius=16, fg_color="transparent",
-                      command=lambda: close(save_dismiss=True)).pack(side="left", padx=(0, 8))
-        ctk.CTkButton(row, text="Update now", width=120, corner_radius=16, fg_color=BLUE,
-                      command=update_now).pack(side="left")
-        win.protocol("WM_DELETE_WINDOW", lambda: close(save_dismiss=True))
+        self._upd_later_btn = ctk.CTkButton(row, text="Later", width=90, corner_radius=16, fg_color="transparent",
+                                            command=lambda: close(save_dismiss=True))
+        self._upd_later_btn.pack(side="left", padx=(0, 8))
+        self._upd_update_btn = ctk.CTkButton(
+            row, text="Update now", width=140, corner_radius=16, fg_color=BLUE,
+            command=lambda: self._start_update_download(info),
+        )
+        self._upd_update_btn.pack(side="left")
+        win.protocol("WM_DELETE_WINDOW",
+                     lambda: None if getattr(self, "_upd_downloading", False) else close(save_dismiss=True))
         try:
             win.update_idletasks()
             x = self.winfo_rootx() + (self.winfo_width() - 460) // 2
-            y = self.winfo_rooty() + (self.winfo_height() - 320) // 2
+            y = self.winfo_rooty() + (self.winfo_height() - 340) // 2
             win.geometry(f"+{max(x, 0)}+{max(y, 0)}")
         except Exception:
             pass
         win.lift()
+
+    def _start_update_download(self, info):
+        url = info.get("url") or info.get("page") or ""
+        if not url:
+            return
+        self._upd_downloading = True
+        self._upd_update_btn.configure(state="disabled", text="Downloading…")
+        self._upd_later_btn.configure(state="disabled")
+        self._upd_status.configure(text="Downloading update inside the app…")
+        self._upd_status.pack(anchor="w", pady=(10, 0))
+        self._upd_bar.pack(fill="x", pady=(6, 4))
+        self._upd_bar.configure(mode="indeterminate")
+        self._upd_bar.start()
+        threading.Thread(target=self._update_download_worker, args=(info, url), daemon=True).start()
+
+    def _update_download_worker(self, info, url):
+        try:
+            updates_dir = core.STORAGE_ROOT / "updates"
+            updates_dir.mkdir(parents=True, exist_ok=True)
+            dest = updates_dir / f"MediaGrabDesktop-{info['version']}.zip"
+            tmp = dest.with_suffix(".zip.download")
+            req = urllib.request.Request(url, headers={"User-Agent": "MediaGrab-Desktop"})
+            with urllib.request.urlopen(req, timeout=30) as resp, tmp.open("wb") as out:
+                total = int(resp.headers.get("Content-Length") or 0) or None
+                done = 0
+                while True:
+                    chunk = resp.read(256 * 1024)
+                    if not chunk:
+                        break
+                    out.write(chunk)
+                    done += len(chunk)
+                    self.messages.put(("update_progress", (done / total) if total else None))
+            tmp.replace(dest)
+            self.messages.put(("update_downloaded", info, str(dest)))
+        except Exception as exc:
+            self.messages.put(("update_failed", str(exc)))
+
+    def _finish_self_update(self, info, zip_path):
+        """Launch a detached PowerShell helper: wait for this app to exit, swap in
+        the new files, relaunch. The app then closes itself so files unlock."""
+        updates_dir = Path(zip_path).parent
+        target_dir = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).parent
+        stage = updates_dir / f"stage-{info['version']}"
+
+        def q(p):
+            return str(p).replace("'", "''")
+
+        script = updates_dir / "apply-update.ps1"
+        script.write_text(
+            "$ErrorActionPreference = 'SilentlyContinue'\n"
+            f"$zip = '{q(zip_path)}'\n"
+            f"$target = '{q(target_dir)}'\n"
+            f"$stage = '{q(stage)}'\n"
+            "for ($i = 0; $i -lt 120; $i++) {\n"
+            "  if (-not (Get-Process MediaGrab -ErrorAction SilentlyContinue)) { break }\n"
+            "  Start-Sleep -Milliseconds 500\n"
+            "}\n"
+            "Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue\n"
+            "New-Item -ItemType Directory -Force $stage | Out-Null\n"
+            "Expand-Archive -LiteralPath $zip -DestinationPath $stage -Force\n"
+            "Copy-Item (Join-Path $stage '*') $target -Recurse -Force\n"
+            "Start-Process (Join-Path $target 'MediaGrab.exe')\n",
+            encoding="utf-8",
+        )
+        creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        subprocess.Popen(
+            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)],
+            creationflags=creation_flags, close_fds=True,
+        )
+        self.after(800, self.destroy)
 
     def _update_engine(self):
         self.update_btn.configure(state="disabled", text="Updating…")
@@ -1146,6 +1227,26 @@ class MediaGrabDesktop(ctk.CTk):
                         self.app_update_status.configure(text="Couldn't check for updates — check your internet and try again.")
                     else:
                         self.app_update_status.configure(text="You're up to date.")
+                elif kind == "update_progress":
+                    frac = rest[0]
+                    if frac is not None:
+                        self._upd_bar.configure(mode="determinate")
+                        self._upd_bar.set(max(0.0, min(1.0, frac)))
+                        self._upd_status.configure(text=f"Downloading update… {int(frac * 100)}%")
+                elif kind == "update_downloaded":
+                    info, zip_path = rest[0], rest[1]
+                    self._upd_downloading = True  # finishing: block popup close until app exits
+                    self._upd_bar.configure(mode="determinate")
+                    self._upd_bar.set(1.0)
+                    self._upd_status.configure(text="Download complete — restarting to finish the update…")
+                    self._finish_self_update(info, zip_path)
+                elif kind == "update_failed":
+                    self._upd_downloading = False
+                    self._upd_bar.stop()
+                    self._upd_bar.set(0)
+                    self._upd_status.configure(text=f"Download failed: {rest[0][:160]}")
+                    self._upd_update_btn.configure(state="normal", text="Try again")
+                    self._upd_later_btn.configure(state="normal")
                 elif kind == "engine_done":
                     ok = rest[0]
                     self.update_btn.configure(state="normal", text="Update yt-dlp engine")

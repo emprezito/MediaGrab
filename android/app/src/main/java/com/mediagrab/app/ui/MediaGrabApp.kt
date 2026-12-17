@@ -2,8 +2,12 @@ package com.mediagrab.app.ui
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
@@ -27,6 +31,9 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
+import com.mediagrab.app.data.UpdateDownloader
 import androidx.compose.ui.platform.LocalContext
 import com.mediagrab.app.data.DownloadState
 import com.mediagrab.app.ui.screens.AccountsScreen
@@ -56,6 +63,9 @@ fun MediaGrabApp(
         it.state == DownloadState.DOWNLOADING || it.state == DownloadState.QUEUED
     }
     val updateInfo by viewModel.updateInfo.collectAsState()
+    val updateDownloading by viewModel.updateDownloading.collectAsState()
+    val updateDlProgress by viewModel.updateDlProgress.collectAsState()
+    val updateDownloadedVersion by viewModel.updateDownloadedVersion.collectAsState()
     var dismissedFor by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
 
@@ -102,34 +112,69 @@ fun MediaGrabApp(
 
     val info = updateInfo
     if (info != null && dismissedFor != info.versionName) {
+        val isDownloaded = updateDownloadedVersion == info.versionName
         AlertDialog(
             onDismissRequest = {
-                viewModel.dismissUpdate(info.versionName)
-                dismissedFor = info.versionName
-            },
-            title = { Text("Update available") },
-            text = {
-                Text(
-                    "MediaGrab ${info.versionName} is ready." +
-                        if (info.notes.isNotBlank()) "\n\n${info.notes.take(300)}" else ""
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    dismissedFor = info.versionName // close this session; remind next launch if not installed
-                    try {
-                        context.startActivity(
-                            Intent(Intent.ACTION_VIEW, Uri.parse(info.downloadUrl))
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        )
-                    } catch (e: Exception) { }
-                }) { Text("Update now") }
-            },
-            dismissButton = {
-                TextButton(onClick = {
+                if (!updateDownloading) {
                     viewModel.dismissUpdate(info.versionName)
                     dismissedFor = info.versionName
-                }) { Text("Later") }
+                }
+            },
+            properties = DialogProperties(dismissOnBackPress = !updateDownloading, dismissOnClickOutside = !updateDownloading),
+            title = { Text("Update available") },
+            text = {
+                Column {
+                    when {
+                        updateDownloading -> {
+                            Text("Downloading MediaGrab ${info.versionName} inside the app…")
+                            Spacer(Modifier.height(12.dp))
+                            val p = updateDlProgress
+                            if (p != null) {
+                                LinearProgressIndicator(progress = { p })
+                                Spacer(Modifier.height(6.dp))
+                                Text("${(p * 100).toInt()}%")
+                            } else {
+                                LinearProgressIndicator()
+                            }
+                        }
+                        isDownloaded -> Text(
+                            "Download complete. Tap Install to update — your downloads, sign-ins and settings stay exactly as they are."
+                        )
+                        else -> Text(
+                            "MediaGrab ${info.versionName} is ready." +
+                                if (info.notes.isNotBlank()) "\n\n${info.notes.take(300)}" else ""
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                when {
+                    updateDownloading -> TextButton(onClick = { viewModel.cancelUpdateDownload() }) {
+                        Text("Cancel download")
+                    }
+                    isDownloaded -> TextButton(onClick = {
+                        try {
+                            if (!UpdateDownloader.canInstall(context)) {
+                                context.startActivity(UpdateDownloader.installPermissionIntent(context))
+                            } else {
+                                val apk = viewModel.downloadedApk()
+                                if (apk != null) {
+                                    context.startActivity(UpdateDownloader.installIntent(context, apk))
+                                    dismissedFor = info.versionName
+                                }
+                            }
+                        } catch (e: Exception) { }
+                    }) { Text("Install update") }
+                    else -> TextButton(onClick = { viewModel.downloadUpdate() }) { Text("Update now") }
+                }
+            },
+            dismissButton = {
+                if (!updateDownloading) {
+                    TextButton(onClick = {
+                        viewModel.dismissUpdate(info.versionName)
+                        dismissedFor = info.versionName
+                    }) { Text("Later") }
+                }
             },
         )
     }

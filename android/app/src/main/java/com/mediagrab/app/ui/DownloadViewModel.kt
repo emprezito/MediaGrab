@@ -12,8 +12,10 @@ import com.mediagrab.app.data.MediaGrabPrefs
 import com.mediagrab.app.data.MediaInfo
 import com.mediagrab.app.data.UpdateChecker
 import com.mediagrab.app.data.UpdateInfo
+import com.mediagrab.app.data.UpdateDownloader
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -130,6 +132,53 @@ class DownloadViewModel(app: Application) : AndroidViewModel(app) {
     fun dismissUpdate(version: String) {
         MediaGrabPrefs.setDismissedUpdateVersion(getApplication(), version)
         _updateInfo.value = null
+    }
+
+    // --- in-app APK download (no browser/GitHub redirect) ---
+    private val _updateDownloading = MutableStateFlow(false)
+    val updateDownloading: StateFlow<Boolean> = _updateDownloading.asStateFlow()
+
+    private val _updateDlProgress = MutableStateFlow<Float?>(null)
+    val updateDlProgress: StateFlow<Float?> = _updateDlProgress.asStateFlow()
+
+    private val _updateDownloadedVersion = MutableStateFlow<String?>(null)
+    val updateDownloadedVersion: StateFlow<String?> = _updateDownloadedVersion.asStateFlow()
+
+    private var updateJob: Job? = null
+
+    fun downloadUpdate() {
+        val info = _updateInfo.value ?: return
+        if (_updateDownloading.value) return
+        updateJob = viewModelScope.launch {
+            _updateDownloading.value = true
+            _updateDlProgress.value = 0f
+            try {
+                UpdateDownloader.downloadApk(getApplication(), info.downloadUrl, info.versionName) { p ->
+                    _updateDlProgress.value = p
+                }
+                _updateDownloadedVersion.value = info.versionName
+                _updateStatus.value = "Update downloaded — tap Install to finish."
+                DownloadManager.log("Update ${info.versionName} downloaded inside app.")
+            } catch (e: CancellationException) {
+                _updateStatus.value = "Update download cancelled."
+                throw e
+            } catch (e: Throwable) {
+                _updateStatus.value = "Update download failed: ${e.message}"
+                DownloadManager.log("Update download failed: ${e.message}")
+            } finally {
+                _updateDownloading.value = false
+            }
+        }
+    }
+
+    fun cancelUpdateDownload() {
+        updateJob?.cancel()
+    }
+
+    fun downloadedApk(): java.io.File? {
+        val v = _updateDownloadedVersion.value ?: return null
+        return java.io.File(UpdateDownloader.updateDir(getApplication()), "MediaGrab-$v.apk")
+            .takeIf { it.isFile }
     }
 
     fun enqueue(

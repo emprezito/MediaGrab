@@ -1,0 +1,31 @@
+# OS / IDE
+.DS_Store
+.idea/
+*.iml
+
+# Python desktop (classic + Desktop 2.x)
+__pycache__/
+*.py[cod]
+build/
+dist/
+*.spec
+*.log
+crash-log.txt
+
+# Android (Gradle)
+.gradle/
+.kotlin/
+**/build/
+local.properties
+*.apk
+*.aab
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Secrets & local session data - NEVER commit these
+*.session
+imported_cookies.txt
+*.keystore
+*.jks
+key.properties

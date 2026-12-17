@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FileProvider roots: only these trees may be shared via content:// URIs. -->
+<paths>
+    <external-path name="downloads" path="Download/MediaGrab/" />
+    <files-path name="accounts" path="accounts/" />
+</paths>

@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">MediaGrab</string>
+    <string name="hint_url">Paste a link from YouTube, TikTok, Instagram, X, Reddit, Facebook…</string>
+    <string name="hint_sites">1000+ sites supported by yt-dlp. Files save to Download/MediaGrab.</string>
+</resources>

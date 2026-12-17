@@ -1,0 +1,197 @@
+package com.mediagrab.app.data
+
+import android.content.Context
+import android.os.Environment
+import com.mediagrab.app.Accounts
+import com.yausername.ffmpeg.FFmpeg
+import com.yausername.youtubedl_android.YoutubeDL
+import com.yausername.youtubedl_android.YoutubeDLRequest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+
+enum class DownloadMode(val label: String) {
+    AUTO("Auto - best video"),
+    MP4("Video - MP4"),
+    MP3("Audio - MP3")
+}
+
+data class FormatOption(
+    val selector: String,
+    val label: String,
+    val ext: String,
+    val width: Int,
+    val height: Int,
+    val fileSizeApprox: Long,
+    val vcodec: String,
+    val acodec: String,
+)
+
+data class MediaInfo(
+    val id: String,
+    val title: String,
+    val uploader: String?,
+    val thumbnail: String?,
+    val durationSec: Int,
+    val webpageUrl: String?,
+    val formats: List<FormatOption>,
+)
+
+/**
+ * Thin wrapper around the youtubedl-android library (bundled Python + yt-dlp
+ * + ffmpeg + QuickJS). All blocking library calls run on Dispatchers.IO.
+ * This is the Android twin of mediagrab.py's _download_video().
+ */
+object DownloadRepository {
+
+    const val PROCESS_ID = "mediagrab-download"
+
+    fun downloadDir(context: Context): File {
+        val base = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        return File(base, "MediaGrab").apply { if (!exists()) mkdirs() }
+    }
+
+    /** Saved site session beats imported generic cookies.txt (desktop precedence). */
+    fun cookieFileFor(context: Context, url: String): File? {
+        val site = Accounts.accountForUrl(url)
+        if (site != null && Accounts.hasSession(context, site.key)) {
+            return Accounts.sessionFile(context, site.key)
+        }
+        val generic = Accounts.genericCookieFile(context)
+        return if (generic.isFile) generic else null
+    }
+
+    suspend fun init(context: Context) = withContext(Dispatchers.IO) {
+        YoutubeDL.getInstance().init(context)
+        FFmpeg.getInstance().init(context)
+    }
+
+    fun version(context: Context): String {
+        val v: String? = try { YoutubeDL.getInstance().versionName(context) } catch (e: Exception) { null }
+        return v ?: "?"
+    }
+
+    suspend fun updateEngine(context: Context): String = withContext(Dispatchers.IO) {
+        val status = YoutubeDL.getInstance()
+            .updateYoutubeDL(context, YoutubeDL.UpdateChannel._STABLE)
+        "yt-dlp updated: $status (v${version(context)})"
+    }
+
+    fun cancel() {
+        try { YoutubeDL.getInstance().destroyProcessById(PROCESS_ID) } catch (e: Exception) { }
+    }
+
+    private fun buildRequest(
+        context: Context,
+        url: String,
+        mode: DownloadMode,
+        playlist: Boolean,
+        formatSelectorOverride: String?,
+        output: Boolean,
+    ): YoutubeDLRequest {
+        val request = YoutubeDLRequest(url)
+        request.addOption("--no-mtime")
+        if (!playlist) request.addOption("--no-playlist")
+        if (output) {
+            val dir = downloadDir(context)
+            request.addOption("-o", dir.absolutePath + "/%(extractor_key)s/%(title).120B [%(id)s].%(ext)s")
+        }
+        val selector = formatSelectorOverride ?: defaultSelector(mode)
+        request.addOption("-f", selector)
+        if (mode == DownloadMode.MP4) {
+            request.addOption("--merge-output-format", "mp4")
+        } else if (formatSelectorOverride != null && selector.contains("+")) {
+            request.addOption("--merge-output-format", "mp4/mkv")
+        } else if (formatSelectorOverride == null && mode == DownloadMode.AUTO) {
+            request.addOption("--merge-output-format", "mp4/mkv")
+        }
+        if (mode == DownloadMode.MP3) {
+            request.addOption("-x")
+            request.addOption("--audio-format", "mp3")
+            request.addOption("--audio-quality", "192K")
+        }
+        request.addOption("--retries", "5")
+        request.addOption("--fragment-retries", "5")
+        cookieFileFor(context, url)?.let { request.addOption("--cookies", it.absolutePath) }
+        return request
+    }
+
+    private fun defaultSelector(mode: DownloadMode): String = when (mode) {
+        DownloadMode.MP3 -> "ba/b"
+        DownloadMode.MP4 -> "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b"
+        DownloadMode.AUTO -> "bv*+ba/b"
+    }
+
+    suspend fun fetchInfo(context: Context, url: String): MediaInfo =
+        withContext(Dispatchers.IO) {
+            val request = buildRequest(context, url, DownloadMode.AUTO, playlist = false,
+                formatSelectorOverride = null, output = false)
+            val info = YoutubeDL.getInstance().getInfo(request)
+            val formats = (info.formats ?: emptyList()).map { f ->
+                FormatOption(
+                    selector = f.formatId ?: "",
+                    label = listOfNotNull(
+                        if (f.height > 0) "${f.height}p" else null,
+                        f.formatNote?.takeIf { it.isNotBlank() },
+                        if (f.fps > 0) "${f.fps}fps" else null,
+                        f.ext?.takeIf { it.isNotBlank() },
+                    ).joinToString(" ").ifBlank { f.formatId ?: "format" },
+                    ext = f.ext ?: "",
+                    width = f.width,
+                    height = f.height,
+                    fileSizeApprox = if (f.fileSizeApproximate > 0) f.fileSizeApproximate else f.fileSize,
+                    vcodec = f.vcodec ?: "",
+                    acodec = f.acodec ?: "",
+                )
+            }
+            MediaInfo(
+                id = info.id ?: "",
+                title = info.title?.takeIf { it.isNotBlank() } ?: url,
+                uploader = info.uploader?.takeIf { it.isNotBlank() },
+                thumbnail = info.thumbnail?.takeIf { it.isNotBlank() },
+                durationSec = info.duration,
+                webpageUrl = info.webpageUrl,
+                formats = formats,
+            )
+        }
+
+    /**
+     * Curated, human-only format choices derived from a fetched MediaInfo:
+     * top video resolutions (audio merged automatically when the format is
+     * video-only) and the top audio-only formats. The first entry ("Best
+     * quality") is handled by the caller passing a null override.
+     */
+    fun curatedSelectors(info: MediaInfo): List<Pair<String, String>> {
+        val raw = info.formats.filter { it.selector.isNotBlank() }
+        val video = raw.filter { it.height > 0 }
+            .sortedWith(compareByDescending<FormatOption> { it.height }
+                .thenByDescending { it.fileSizeApprox })
+            .distinctBy { it.height to it.ext }
+            .take(6)
+            .map { f ->
+                // Video-only streams (acodec="none") need an audio partner merged in.
+                val sel = if (f.acodec == "none") "${f.selector}+ba/b" else f.selector
+                f.label to sel
+            }
+        val audio = raw.filter { it.height == 0 }
+            .sortedByDescending { it.fileSizeApprox }
+            .take(2)
+            .map { f -> "Audio: ${f.label}" to f.selector }
+        return (video + audio).distinctBy { it.second }
+    }
+
+    suspend fun download(
+        context: Context,
+        url: String,
+        mode: DownloadMode,
+        playlist: Boolean,
+        formatSelectorOverride: String?,
+        onProgress: (Float?, String) -> Unit,
+    ): String = withContext(Dispatchers.IO) {
+        val request = buildRequest(context, url, mode, playlist, formatSelectorOverride, output = true)
+        val response = YoutubeDL.getInstance().execute(request, PROCESS_ID) { progress, _, line ->
+            onProgress(progress, line ?: "")
+        }
+        response?.out ?: ""
+    }
+}

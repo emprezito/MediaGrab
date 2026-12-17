@@ -30,7 +30,7 @@ import mediagrab as core
 
 BLUE = "#0B5FFF"
 FONT = "Segoe UI"
-APP_VERSION = "2.3.2"
+APP_VERSION = "2.3.3"
 
 # --- App-update popup config (GitHub Releases) ---
 # TO ENABLE: create a public GitHub repo, set OWNER below, and for each release
@@ -118,6 +118,17 @@ def is_newer_version(candidate, current):
     a += [0] * (n - len(a))
     b += [0] * (n - len(b))
     return a > b
+
+
+def referer_origin(url):
+    """scheme://host/ of a URL - a safe default Referer for anti-hotlink servers."""
+    try:
+        p = urlparse(url)
+        if p.scheme and p.netloc:
+            return f"{p.scheme}://{p.netloc}/"
+    except Exception:
+        pass
+    return ""
 
 
 def fetch_latest_update():
@@ -365,6 +376,17 @@ class MediaGrabDesktop(ctk.CTk):
             font=(FONT, 14, "bold"), command=self._paste,
         ).grid(row=0, column=2, padx=(2, 10), pady=3)
 
+        # Referer for protected links - always visible (some links 403 before any preview)
+        ref_row = ctk.CTkFrame(inner, fg_color="transparent")
+        ref_row.pack(fill="x", pady=(10, 0))
+        ctk.CTkLabel(ref_row, text="Referer (only for protected links)", font=(FONT, 12)).pack(anchor="w")
+        self.referer_var = StringVar(value="")
+        self.referer_entry = ctk.CTkEntry(
+            ref_row, textvariable=self.referer_var, font=(FONT, 13),
+            placeholder_text="https://site.com/", corner_radius=16, height=34,
+        )
+        self.referer_entry.pack(fill="x", pady=(4, 0))
+
         # Platform chip (hidden until a plausible link is present)
         self.chip = ctk.CTkFrame(inner, corner_radius=16, height=32)
         self.chip.pack(anchor="w", pady=(10, 0))
@@ -433,16 +455,6 @@ class MediaGrabDesktop(ctk.CTk):
             dropdown_fg_color=("#FFFFFF", "#1A2230"), corner_radius=16, height=36,
         )
         self.format_menu.pack(fill="x", pady=(4, 0))
-
-        ref_row = ctk.CTkFrame(self.preview_frame, fg_color="transparent")
-        ref_row.pack(fill="x", pady=(0, 12))
-        ctk.CTkLabel(ref_row, text="Referer (only for protected links)", font=(FONT, 12)).pack(anchor="w")
-        self.referer_var = StringVar(value="")
-        self.referer_entry = ctk.CTkEntry(
-            ref_row, textvariable=self.referer_var, font=(FONT, 13),
-            placeholder_text="https://site.com/", corner_radius=16, height=34,
-        )
-        self.referer_entry.pack(fill="x", pady=(4, 0))
 
         self.playlist_var = ctk.BooleanVar(value=False)
         ctk.CTkCheckBox(self.preview_frame, text="Whole playlist", variable=self.playlist_var,
@@ -976,8 +988,16 @@ class MediaGrabDesktop(ctk.CTk):
                 params["js_runtimes"] = runtimes
             if core.yt_dlp is None:
                 raise RuntimeError("yt-dlp is not installed")
-            with core.yt_dlp.YoutubeDL(params) as ydl:
-                info = ydl.extract_info(url, download=False)
+            try:
+                with core.yt_dlp.YoutubeDL(params) as ydl:
+                    info = ydl.extract_info(url, download=False)
+            except Exception:
+                origin = "" if referer else referer_origin(url)
+                if not origin:
+                    raise
+                params["http_headers"] = {"Referer": origin}
+                with core.yt_dlp.YoutubeDL(params) as ydl:
+                    info = ydl.extract_info(url, download=False)
             if info and info.get("_type") == "playlist" and info.get("entries"):
                 entries = [e for e in info["entries"] if e]
                 if entries:
@@ -1058,8 +1078,17 @@ class MediaGrabDesktop(ctk.CTk):
                 params["cookiefile"] = cookiefile
             if job.referer:
                 params["http_headers"] = {"Referer": job.referer}
-            with core.yt_dlp.YoutubeDL(params) as ydl:
-                ydl.download([job.url])
+            try:
+                with core.yt_dlp.YoutubeDL(params) as ydl:
+                    ydl.download([job.url])
+            except Exception:
+                origin = "" if job.referer else referer_origin(job.url)
+                if not origin:
+                    raise
+                self.messages.put(("log", f"Retrying with Referer {origin}"))
+                params["http_headers"] = {"Referer": origin}
+                with core.yt_dlp.YoutubeDL(params) as ydl:
+                    ydl.download([job.url])
             if self.cancel_event.is_set():
                 raise core.Cancelled()
             self.messages.put(("job_done", job.jid))

@@ -118,6 +118,14 @@ object DownloadRepository {
         return request
     }
 
+    /** scheme://host/ - a safe default Referer for anti-hotlink servers. */
+    private fun originOf(url: String): String? = try {
+        val u = java.net.URI(url)
+        if (!u.host.isNullOrEmpty()) "${u.scheme ?: "https"}://${u.host}/" else null
+    } catch (e: Exception) {
+        null
+    }
+
     private fun defaultSelector(mode: DownloadMode): String = when (mode) {
         DownloadMode.MP3 -> "ba/b"
         DownloadMode.MP4 -> "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b"
@@ -128,7 +136,16 @@ object DownloadRepository {
         withContext(Dispatchers.IO) {
             val request = buildRequest(context, url, DownloadMode.AUTO, playlist = false,
                 formatSelectorOverride = null, output = false, referer = referer)
-            val info = YoutubeDL.getInstance().getInfo(request)
+            val info = try {
+                YoutubeDL.getInstance().getInfo(request)
+            } catch (e: Exception) {
+                val origin = if (referer.isNullOrBlank()) originOf(url) else null
+                if (origin == null) throw e
+                YoutubeDL.getInstance().getInfo(
+                    buildRequest(context, url, DownloadMode.AUTO, playlist = false,
+                        formatSelectorOverride = null, output = false, referer = origin)
+                )
+            }
             val formats = (info.formats ?: emptyList()).map { f ->
                 FormatOption(
                     selector = f.formatId ?: "",
@@ -192,8 +209,17 @@ object DownloadRepository {
         onProgress: (Float?, String) -> Unit,
     ): String = withContext(Dispatchers.IO) {
         val request = buildRequest(context, url, mode, playlist, formatSelectorOverride, output = true, referer = referer)
-        val response = YoutubeDL.getInstance().execute(request, PROCESS_ID) { progress, _, line ->
-            onProgress(progress, line ?: "")
+        val response = try {
+            YoutubeDL.getInstance().execute(request, PROCESS_ID) { progress, _, line ->
+                onProgress(progress, line ?: "")
+            }
+        } catch (e: Exception) {
+            val origin = if (referer.isNullOrBlank()) originOf(url) else null
+            if (origin == null) throw e
+            val retry = buildRequest(context, url, mode, playlist, formatSelectorOverride, output = true, referer = origin)
+            YoutubeDL.getInstance().execute(retry, PROCESS_ID) { progress, _, line ->
+                onProgress(progress, line ?: "")
+            }
         }
         response?.out ?: ""
     }

@@ -255,6 +255,23 @@ fun HomeScreen(
                     )
                 }
 
+                TextButton(onClick = { showReferer = !showReferer }, contentPadding = PaddingValues(0.dp)) {
+                    Text(
+                        if (showReferer) "Hide referer" else "Protected link? Add referer",
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+                AnimatedVisibility(visible = showReferer) {
+                    OutlinedTextField(
+                        value = refererText,
+                        onValueChange = { refererText = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(18.dp),
+                        placeholder = { Text("Referer URL, e.g. https://site.com/") },
+                        singleLine = true,
+                    )
+                }
+
                 AnimatedVisibility(
                     visible = showPlatformChip,
                     enter = fadeIn() + scaleIn() + expandVertically(),
@@ -387,23 +404,6 @@ fun HomeScreen(
                             modifier = Modifier.weight(1f),
                         )
                     }
-                }
-
-                TextButton(onClick = { showReferer = !showReferer }, contentPadding = PaddingValues(0.dp)) {
-                    Text(
-                        if (showReferer) "Hide referer" else "Protected link? Add referer",
-                        style = MaterialTheme.typography.labelMedium,
-                    )
-                }
-                AnimatedVisibility(visible = showReferer) {
-                    OutlinedTextField(
-                        value = refererText,
-                        onValueChange = { refererText = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(18.dp),
-                        placeholder = { Text("Referer URL, e.g. https://site.com/") },
-                        singleLine = true,
-                    )
                 }
 
                 Row(

@@ -88,10 +88,12 @@ object DownloadRepository {
         playlist: Boolean,
         formatSelectorOverride: String?,
         output: Boolean,
+        referer: String? = null,
     ): YoutubeDLRequest {
         val request = YoutubeDLRequest(url)
         request.addOption("--no-mtime")
         if (!playlist) request.addOption("--no-playlist")
+        if (!referer.isNullOrBlank()) request.addOption("--referer", referer.trim())
         if (output) {
             val dir = downloadDir(context)
             request.addOption("-o", dir.absolutePath + "/%(extractor_key)s/%(title).120B [%(id)s].%(ext)s")
@@ -122,10 +124,10 @@ object DownloadRepository {
         DownloadMode.AUTO -> "bv*+ba/b"
     }
 
-    suspend fun fetchInfo(context: Context, url: String): MediaInfo =
+    suspend fun fetchInfo(context: Context, url: String, referer: String? = null): MediaInfo =
         withContext(Dispatchers.IO) {
             val request = buildRequest(context, url, DownloadMode.AUTO, playlist = false,
-                formatSelectorOverride = null, output = false)
+                formatSelectorOverride = null, output = false, referer = referer)
             val info = YoutubeDL.getInstance().getInfo(request)
             val formats = (info.formats ?: emptyList()).map { f ->
                 FormatOption(
@@ -186,9 +188,10 @@ object DownloadRepository {
         mode: DownloadMode,
         playlist: Boolean,
         formatSelectorOverride: String?,
+        referer: String? = null,
         onProgress: (Float?, String) -> Unit,
     ): String = withContext(Dispatchers.IO) {
-        val request = buildRequest(context, url, mode, playlist, formatSelectorOverride, output = true)
+        val request = buildRequest(context, url, mode, playlist, formatSelectorOverride, output = true, referer = referer)
         val response = YoutubeDL.getInstance().execute(request, PROCESS_ID) { progress, _, line ->
             onProgress(progress, line ?: "")
         }

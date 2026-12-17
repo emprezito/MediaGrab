@@ -34,6 +34,7 @@ private data class Pending(
     val mode: DownloadMode,
     val playlist: Boolean,
     val formatSelector: String?,
+    val referer: String?,
 )
 
 /**
@@ -98,10 +99,10 @@ object DownloadManager {
         }
     }
 
-    suspend fun fetchInfo(url: String): MediaInfo {
+    suspend fun fetchInfo(url: String, referer: String? = null): MediaInfo {
         val ctx = appContext ?: throw IllegalStateException("DownloadManager not initialised")
         readyDeferred.await()
-        return DownloadRepository.fetchInfo(ctx, url)
+        return DownloadRepository.fetchInfo(ctx, url, referer)
     }
 
     fun updateEngine() {
@@ -134,6 +135,7 @@ object DownloadManager {
         playlist: Boolean,
         formatLabel: String?,
         formatSelector: String?,
+        referer: String? = null,
     ): Long {
         val ctx = appContext ?: throw IllegalStateException("DownloadManager not initialised")
         val id = idSeq.getAndIncrement()
@@ -147,7 +149,7 @@ object DownloadManager {
         )
         synchronized(lock) {
             _items.value = _items.value + item
-            pending.addLast(Pending(id, url, mode, playlist, formatSelector))
+            pending.addLast(Pending(id, url, mode, playlist, formatSelector, referer))
         }
         log("Queued: $url [${item.modeLabel}]")
         try { DownloadService.start(ctx) } catch (e: Exception) { log("Could not start download service: ${e.message}") }
@@ -206,6 +208,7 @@ object DownloadManager {
                     try {
                         val out = DownloadRepository.download(
                             ctx, next.url, next.mode, next.playlist, next.formatSelector,
+                            referer = next.referer,
                         ) { progress, line ->
                             updateItem(next.itemId) {
                                 it.copy(

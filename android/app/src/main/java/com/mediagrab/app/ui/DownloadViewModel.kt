@@ -55,13 +55,13 @@ class DownloadViewModel(app: Application) : AndroidViewModel(app) {
     private val _previewFormats = MutableStateFlow<List<Pair<String, String>>>(emptyList())
     val previewFormats: StateFlow<List<Pair<String, String>>> = _previewFormats.asStateFlow()
 
-    fun preview(url: String) {
+    fun preview(url: String, referer: String? = null) {
         val clean = url.trim().let { if (it.contains("://")) it else "https://$it" }
         _previewLoading.value = true
         _previewError.value = null
         viewModelScope.launch {
             try {
-                val info = DownloadManager.fetchInfo(clean)
+                val info = DownloadManager.fetchInfo(clean, referer?.trim()?.takeIf { it.isNotEmpty() })
                 _preview.value = info
                 _previewFormats.value = DownloadRepository.curatedSelectors(info)
                 DownloadManager.log("Preview: ${info.title}")
@@ -189,9 +189,11 @@ class DownloadViewModel(app: Application) : AndroidViewModel(app) {
         thumbnailOverride: String?,
         formatLabel: String?,
         formatSelector: String?,
+        referer: String? = null,
     ) {
         val clean = url.trim().let { if (it.contains("://")) it else "https://$it" }
-        DownloadManager.enqueue(clean, titleOverride, thumbnailOverride, mode, playlist, formatLabel, formatSelector)
+        DownloadManager.enqueue(clean, titleOverride, thumbnailOverride, mode, playlist, formatLabel, formatSelector,
+            referer?.trim()?.takeIf { it.isNotEmpty() })
     }
 
     fun cancelCurrent() = DownloadManager.cancelCurrent()

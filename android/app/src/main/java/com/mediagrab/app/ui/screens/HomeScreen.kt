@@ -100,6 +100,8 @@ fun HomeScreen(
     var selectedFormat by rememberSaveable { mutableIntStateOf(-1) }
     var previewFor by rememberSaveable { mutableStateOf("") }
     var lastAutoFor by rememberSaveable { mutableStateOf("") }
+    var refererText by rememberSaveable { mutableStateOf("") }
+    var showReferer by rememberSaveable { mutableStateOf(false) }
 
     val preview by viewModel.preview.collectAsState()
     val previewLoading by viewModel.previewLoading.collectAsState()
@@ -129,7 +131,7 @@ fun HomeScreen(
             lastAutoFor = normalizedUrl
             previewFor = normalizedUrl
             delay(650)
-            viewModel.preview(normalizedUrl)
+            viewModel.preview(normalizedUrl, refererText)
         }
     }
 
@@ -169,6 +171,7 @@ fun HomeScreen(
             thumbnailOverride = if (previewReady) preview?.thumbnail else null,
             formatLabel = fmt?.first,
             formatSelector = fmt?.second,
+            referer = refererText,
         )
         url = ""
         previewFor = ""
@@ -307,7 +310,7 @@ fun HomeScreen(
                                 OutlinedButton(onClick = {
                                     viewModel.clearPreviewError()
                                     previewFor = normalizedUrl
-                                    viewModel.preview(normalizedUrl)
+                                    viewModel.preview(normalizedUrl, refererText)
                                 }) { Text("Try again") }
                                 Button(onClick = { startDownload() }) { Text("Download anyway") }
                             }
@@ -384,6 +387,23 @@ fun HomeScreen(
                             modifier = Modifier.weight(1f),
                         )
                     }
+                }
+
+                TextButton(onClick = { showReferer = !showReferer }, contentPadding = PaddingValues(0.dp)) {
+                    Text(
+                        if (showReferer) "Hide referer" else "Protected link? Add referer",
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+                AnimatedVisibility(visible = showReferer) {
+                    OutlinedTextField(
+                        value = refererText,
+                        onValueChange = { refererText = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(18.dp),
+                        placeholder = { Text("Referer URL, e.g. https://site.com/") },
+                        singleLine = true,
+                    )
                 }
 
                 Row(

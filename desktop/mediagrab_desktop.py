@@ -30,7 +30,7 @@ import mediagrab as core
 
 BLUE = "#0B5FFF"
 FONT = "Segoe UI"
-APP_VERSION = "2.3.1"
+APP_VERSION = "2.3.2"
 
 # --- App-update popup config (GitHub Releases) ---
 # TO ENABLE: create a public GitHub repo, set OWNER below, and for each release
@@ -232,6 +232,7 @@ class Job:
     playlist: bool
     format_selector: str = ""
     format_label: str = ""
+    referer: str = ""
     thumbnail_url: str = ""
     pil_image: object = None
     state: str = "QUEUED"
@@ -432,6 +433,16 @@ class MediaGrabDesktop(ctk.CTk):
             dropdown_fg_color=("#FFFFFF", "#1A2230"), corner_radius=16, height=36,
         )
         self.format_menu.pack(fill="x", pady=(4, 0))
+
+        ref_row = ctk.CTkFrame(self.preview_frame, fg_color="transparent")
+        ref_row.pack(fill="x", pady=(0, 12))
+        ctk.CTkLabel(ref_row, text="Referer (only for protected links)", font=(FONT, 12)).pack(anchor="w")
+        self.referer_var = StringVar(value="")
+        self.referer_entry = ctk.CTkEntry(
+            ref_row, textvariable=self.referer_var, font=(FONT, 13),
+            placeholder_text="https://site.com/", corner_radius=16, height=34,
+        )
+        self.referer_entry.pack(fill="x", pady=(4, 0))
 
         self.playlist_var = ctk.BooleanVar(value=False)
         ctk.CTkCheckBox(self.preview_frame, text="Whole playlist", variable=self.playlist_var,
@@ -648,10 +659,11 @@ class MediaGrabDesktop(ctk.CTk):
         label = self.format_var.get()
         return label, self.format_map.get(label, "")
 
-    def _enqueue(self, url, title, pil_image, thumb_url, mode_key, mode_label, playlist, fmt_label, fmt_selector):
+    def _enqueue(self, url, title, pil_image, thumb_url, mode_key, mode_label, playlist, fmt_label, fmt_selector,
+                 referer=""):
         self._job_seq += 1
         job = Job(self._job_seq, url, title or url, mode_label, mode_key, playlist,
-                  format_selector=fmt_selector, format_label=fmt_label,
+                  format_selector=fmt_selector, format_label=fmt_label, referer=referer,
                   thumbnail_url=thumb_url or "", pil_image=pil_image)
         self.jobs[job.jid] = job
         self._add_job_card(job)
@@ -669,7 +681,8 @@ class MediaGrabDesktop(ctk.CTk):
         pil = self.preview.pil_image.copy() if self.preview.pil_image is not None else None
         url = self.preview.webpage_url or normalize_url(self.url_var.get())
         self._enqueue(url, title, pil, thumb_url, mode_key, mode_label,
-                      bool(self.playlist_var.get()), fmt_label, fmt_selector)
+                      bool(self.playlist_var.get()), fmt_label, fmt_selector,
+                      referer=self.referer_var.get().strip())
         self.url_var.set("")
         self._hide_preview()
         self.preview = None
@@ -955,6 +968,9 @@ class MediaGrabDesktop(ctk.CTk):
             }
             if cookiefile:
                 params["cookiefile"] = cookiefile
+            referer = self.referer_var.get().strip()
+            if referer:
+                params["http_headers"] = {"Referer": referer}
             runtimes = {n: {} for n in ("node", "deno") if shutil.which(n)}
             if runtimes:
                 params["js_runtimes"] = runtimes
@@ -1040,6 +1056,8 @@ class MediaGrabDesktop(ctk.CTk):
                 params["js_runtimes"] = runtimes
             if cookiefile:
                 params["cookiefile"] = cookiefile
+            if job.referer:
+                params["http_headers"] = {"Referer": job.referer}
             with core.yt_dlp.YoutubeDL(params) as ydl:
                 ydl.download([job.url])
             if self.cancel_event.is_set():

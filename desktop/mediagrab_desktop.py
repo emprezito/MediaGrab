@@ -30,7 +30,7 @@ import mediagrab as core
 
 BLUE = "#0B5FFF"
 FONT = "Segoe UI"
-APP_VERSION = "2.2.1"
+APP_VERSION = "2.2.2"
 
 # --- App-update popup config (GitHub Releases) ---
 # TO ENABLE: create a public GitHub repo, set OWNER below, and for each release

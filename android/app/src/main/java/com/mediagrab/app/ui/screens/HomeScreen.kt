@@ -24,10 +24,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Link
@@ -35,7 +35,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -364,40 +365,24 @@ fun HomeScreen(
                     }
                 }
 
-                Column {
-                    Text("Download as", style = MaterialTheme.typography.titleSmall)
-                    Spacer(Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        DownloadMode.entries.forEach { m ->
-                            FilterChip(
-                                selected = modeName == m.name,
-                                onClick = { modeName = m.name },
-                                label = { Text(m.label) },
-                            )
-                        }
-                    }
-                }
-
-                if (previewFormats.isNotEmpty()) {
-                    Column {
-                        Text("Quality", style = MaterialTheme.typography.titleSmall)
-                        Spacer(Modifier.height(6.dp))
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            item {
-                                FilterChip(
-                                    selected = selectedFormat < 0,
-                                    onClick = { selectedFormat = -1 },
-                                    label = { Text("Best quality") },
-                                )
-                            }
-                            items(previewFormats.withIndex().toList()) { (idx, opt) ->
-                                FilterChip(
-                                    selected = selectedFormat == idx,
-                                    onClick = { selectedFormat = idx },
-                                    label = { Text(opt.first) },
-                                )
-                            }
-                        }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    BrandedDropdown(
+                        caption = "Download as",
+                        value = DownloadMode.entries.firstOrNull { it.name == modeName }?.label ?: "Auto",
+                        options = DownloadMode.entries.map { it.label },
+                        selectedIndex = DownloadMode.entries.indexOfFirst { it.name == modeName },
+                        onSelect = { modeName = DownloadMode.entries[it].name },
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (previewFormats.isNotEmpty()) {
+                        BrandedDropdown(
+                            caption = "Quality",
+                            value = previewFormats.getOrNull(selectedFormat)?.first ?: "Best quality",
+                            options = listOf("Best quality") + previewFormats.map { it.first },
+                            selectedIndex = selectedFormat + 1,
+                            onSelect = { selectedFormat = it - 1 },
+                            modifier = Modifier.weight(1f),
+                        )
                     }
                 }
 
@@ -426,5 +411,55 @@ fun HomeScreen(
         }
 
         item { Spacer(Modifier.height(20.dp)) }
+    }
+}
+
+/** Branded pill button that opens a dropdown listing all options (with a check on the current one). */
+@Composable
+private fun BrandedDropdown(
+    caption: String,
+    value: String,
+    options: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box(modifier) {
+        Button(
+            onClick = { expanded = true },
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(50),
+            contentPadding = PaddingValues(start = 16.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+        ) {
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.Start) {
+                Text(
+                    caption,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.72f),
+                )
+                Text(
+                    value,
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            options.forEachIndexed { idx, option ->
+                DropdownMenuItem(
+                    text = { Text(option) },
+                    trailingIcon = {
+                        if (idx == selectedIndex) Icon(Icons.Filled.Check, contentDescription = null)
+                    },
+                    onClick = {
+                        expanded = false
+                        onSelect(idx)
+                    },
+                )
+            }
+        }
     }
 }

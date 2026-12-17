@@ -30,7 +30,7 @@ import mediagrab as core
 
 BLUE = "#0B5FFF"
 FONT = "Segoe UI"
-APP_VERSION = "2.3.0"
+APP_VERSION = "2.3.1"
 
 # --- App-update popup config (GitHub Releases) ---
 # TO ENABLE: create a public GitHub repo, set OWNER below, and for each release
@@ -408,19 +408,30 @@ class MediaGrabDesktop(ctk.CTk):
         self.preview_meta = ctk.CTkLabel(self.preview_frame, text="", font=(FONT, 13))
         self.preview_meta.pack(anchor="w", pady=(0, 12))
 
-        ctk.CTkLabel(self.preview_frame, text="Download as", font=(FONT, 14, "bold")).pack(anchor="w")
-        self.mode_seg = ctk.CTkSegmentedButton(
-            self.preview_frame, values=["Auto", "MP4", "MP3"], font=(FONT, 14),
-            selected_color=BLUE, selected_hover_color="#0A4FD6",
+        fmt_row = ctk.CTkFrame(self.preview_frame, fg_color="transparent")
+        fmt_row.pack(fill="x", pady=(0, 12))
+
+        mode_col = ctk.CTkFrame(fmt_row, fg_color="transparent")
+        mode_col.pack(side="left", expand=True, fill="x", padx=(0, 6))
+        ctk.CTkLabel(mode_col, text="Download as", font=(FONT, 13, "bold")).pack(anchor="w")
+        self.mode_seg = ctk.CTkOptionMenu(
+            mode_col, values=["Auto", "MP4", "MP3"], font=(FONT, 14),
+            fg_color=BLUE, button_color="#0A4FD6", button_hover_color="#083EA8",
+            dropdown_fg_color=("#FFFFFF", "#1A2230"), corner_radius=16, height=36,
         )
         self.mode_seg.set("Auto")
-        self.mode_seg.pack(anchor="w", pady=(6, 12))
+        self.mode_seg.pack(fill="x", pady=(4, 0))
 
-        ctk.CTkLabel(self.preview_frame, text="Quality", font=(FONT, 14, "bold")).pack(anchor="w")
+        qual_col = ctk.CTkFrame(fmt_row, fg_color="transparent")
+        qual_col.pack(side="left", expand=True, fill="x", padx=(6, 0))
+        ctk.CTkLabel(qual_col, text="Quality", font=(FONT, 13, "bold")).pack(anchor="w")
         self.format_var = StringVar(value="Best quality")
-        self.format_menu = ctk.CTkOptionMenu(self.preview_frame, variable=self.format_var,
-                                             values=["Best quality"], font=(FONT, 13), corner_radius=16, width=320)
-        self.format_menu.pack(anchor="w", pady=(6, 12))
+        self.format_menu = ctk.CTkOptionMenu(
+            qual_col, variable=self.format_var, values=["Best quality"], font=(FONT, 13),
+            fg_color=BLUE, button_color="#0A4FD6", button_hover_color="#083EA8",
+            dropdown_fg_color=("#FFFFFF", "#1A2230"), corner_radius=16, height=36,
+        )
+        self.format_menu.pack(fill="x", pady=(4, 0))
 
         self.playlist_var = ctk.BooleanVar(value=False)
         ctk.CTkCheckBox(self.preview_frame, text="Whole playlist", variable=self.playlist_var,

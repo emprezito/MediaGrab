@@ -44,6 +44,11 @@ object Accounts {
             "https://www.reddit.com/login/",
             listOf("reddit.com"), listOf("reddit_session")
         ),
+        AccountSite(
+            "threads", "Threads",
+            "https://www.threads.net/login",
+            listOf("threads.net", "threads.com"), listOf("sessionid")
+        ),
     )
 
     private const val GENERIC_KEY = "generic"

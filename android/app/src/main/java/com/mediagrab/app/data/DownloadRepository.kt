@@ -182,7 +182,11 @@ object DownloadRepository {
      */
     fun curatedSelectors(info: MediaInfo): List<Pair<String, String>> {
         val raw = info.formats.filter { it.selector.isNotBlank() }
-        val video = raw.filter { it.height > 0 }
+        // Image-only formats have neither video nor audio codec (Instagram photos etc.)
+        val isImage: (FormatOption) -> Boolean = { f ->
+            f.vcodec == "none" && f.acodec == "none" && f.height == 0
+        }
+        val video = raw.filter { it.height > 0 && !isImage(it) }
             .sortedWith(compareByDescending<FormatOption> { it.height }
                 .thenByDescending { it.fileSizeApprox })
             .distinctBy { it.height to it.ext }
@@ -192,11 +196,14 @@ object DownloadRepository {
                 val sel = if (f.acodec == "none") "${f.selector}+ba/b" else f.selector
                 f.label to sel
             }
-        val audio = raw.filter { it.height == 0 }
+        val audio = raw.filter { it.height == 0 && !isImage(it) && it.acodec != "none" }
             .sortedByDescending { it.fileSizeApprox }
             .take(2)
             .map { f -> "Audio: ${f.label}" to f.selector }
-        return (video + audio).distinctBy { it.second }
+        val images = raw.filter(isImage)
+            .take(4)
+            .map { f -> "Image ${f.label}" to f.selector }
+        return (video + audio + images).distinctBy { it.second }
     }
 
     suspend fun download(
@@ -208,19 +215,30 @@ object DownloadRepository {
         referer: String? = null,
         onProgress: (Float?, String) -> Unit,
     ): String = withContext(Dispatchers.IO) {
-        val request = buildRequest(context, url, mode, playlist, formatSelectorOverride, output = true, referer = referer)
-        val response = try {
-            YoutubeDL.getInstance().execute(request, PROCESS_ID) { progress, _, line ->
+        fun attempt(ref: String?, override: String?): String? {
+            val request = buildRequest(context, url, mode, playlist, override, output = true, referer = ref)
+            return YoutubeDL.getInstance().execute(request, PROCESS_ID) { progress, _, line ->
                 onProgress(progress, line ?: "")
-            }
-        } catch (e: Exception) {
-            val origin = if (referer.isNullOrBlank()) originOf(url) else null
-            if (origin == null) throw e
-            val retry = buildRequest(context, url, mode, playlist, formatSelectorOverride, output = true, referer = origin)
-            YoutubeDL.getInstance().execute(retry, PROCESS_ID) { progress, _, line ->
-                onProgress(progress, line ?: "")
-            }
+            }?.out
         }
-        response?.out ?: ""
+        var lastError: Exception? = null
+        // 1) exactly as requested
+        try {
+            return@withContext attempt(referer, formatSelectorOverride) ?: ""
+        } catch (e: Exception) { lastError = e }
+        // 2) anti-hotlink servers often accept the stream's own origin as Referer
+        val origin = if (referer.isNullOrBlank()) originOf(url) else null
+        if (origin != null) {
+            try {
+                return@withContext attempt(origin, formatSelectorOverride) ?: ""
+            } catch (e: Exception) { lastError = e }
+        }
+        // 3) image-only posts: no video/audio format exists, so grab every format
+        if (formatSelectorOverride != "all") {
+            try {
+                return@withContext attempt(referer ?: origin, "all") ?: ""
+            } catch (e: Exception) { lastError = e }
+        }
+        throw lastError ?: IllegalStateException("Download failed")
     }
 }

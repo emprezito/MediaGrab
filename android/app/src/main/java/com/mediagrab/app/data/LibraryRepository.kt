@@ -47,6 +47,7 @@ object LibraryRepository {
             MediaStore.MediaColumns.DISPLAY_NAME,
             MediaStore.MediaColumns.SIZE,
             MediaStore.MediaColumns.DATE_MODIFIED,
+            MediaStore.MediaColumns.DATE_ADDED,
             MediaStore.MediaColumns.RELATIVE_PATH,
             MediaStore.MediaColumns.MIME_TYPE,
             MediaStore.MediaColumns.DATA,
@@ -64,6 +65,7 @@ object LibraryRepository {
                     val nameIdx = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
                     val sizeIdx = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE)
                     val modIdx = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_MODIFIED)
+                    val addedIdx = cursor.getColumnIndex(MediaStore.MediaColumns.DATE_ADDED)
                     val relIdx = cursor.getColumnIndex(MediaStore.MediaColumns.RELATIVE_PATH)
                     val mimeIdx = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.MIME_TYPE)
                     val dataIdx = cursor.getColumnIndex(MediaStore.MediaColumns.DATA)
@@ -77,7 +79,12 @@ object LibraryRepository {
                             uri = ContentUris.withAppendedId(collection, cursor.getLong(idIdx)),
                             name = name,
                             size = cursor.getLong(sizeIdx),
-                            modifiedMs = cursor.getLong(modIdx) * 1000,
+                            // DATE_ADDED = when the file first appeared (download time);
+                            // DATE_MODIFIED can be 0 or stale for app-written files.
+                            modifiedMs = maxOf(
+                                cursor.getLong(modIdx),
+                                if (addedIdx >= 0) cursor.getLong(addedIdx) else 0L,
+                            ) * 1000,
                             mime = cursor.getString(mimeIdx) ?: "*/*",
                             site = site,
                             path = if (dataIdx >= 0) cursor.getString(dataIdx) else null,

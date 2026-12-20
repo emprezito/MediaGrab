@@ -62,6 +62,12 @@ ACCOUNTS = {
         "domains": ("reddit.com",),
         "auth_cookies": ("reddit_session",),
     },
+    "Threads": {
+        "key": "threads",
+        "login": "https://www.threads.net/login",
+        "domains": ("threads.net", "threads.com"),
+        "auth_cookies": ("sessionid",),
+    },
 }
 
 

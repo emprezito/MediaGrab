@@ -13,8 +13,8 @@ android {
         applicationId = "com.mediagrab.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 14
-        versionName = "2.3.4"
+        versionCode = 15
+        versionName = "2.3.5"
         ndk {
             abiFilters += listOf("x86", "x86_64", "armeabi-v7a", "arm64-v8a")
         }

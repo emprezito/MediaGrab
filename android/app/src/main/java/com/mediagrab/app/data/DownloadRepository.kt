@@ -93,6 +93,8 @@ object DownloadRepository {
         val request = YoutubeDLRequest(url)
         request.addOption("--no-mtime")
         if (!playlist) request.addOption("--no-playlist")
+        // Info-only requests (preview) must not fail on image posts that expose no video formats.
+        if (!output) request.addOption("--ignore-no-formats-error")
         if (!referer.isNullOrBlank()) request.addOption("--referer", referer.trim())
         if (output) {
             val dir = downloadDir(context)

@@ -30,7 +30,7 @@ import mediagrab as core
 
 BLUE = "#0B5FFF"
 FONT = "Segoe UI"
-APP_VERSION = "2.3.4"
+APP_VERSION = "2.3.5"
 
 # --- App-update popup config (GitHub Releases) ---
 # TO ENABLE: create a public GitHub repo, set OWNER below, and for each release
@@ -431,8 +431,8 @@ class MediaGrabDesktop(ctk.CTk):
         self.preview_meta = ctk.CTkLabel(self.preview_frame, text="", font=(FONT, 13))
         self.preview_meta.pack(anchor="w", pady=(0, 12))
 
-        fmt_row = ctk.CTkFrame(self.preview_frame, fg_color="transparent")
-        fmt_row.pack(fill="x", pady=(0, 12))
+        fmt_row = ctk.CTkFrame(inner, fg_color="transparent")
+        fmt_row.pack(fill="x", pady=(10, 0))
 
         mode_col = ctk.CTkFrame(fmt_row, fg_color="transparent")
         mode_col.pack(side="left", expand=True, fill="x", padx=(0, 6))
@@ -453,6 +453,7 @@ class MediaGrabDesktop(ctk.CTk):
             qual_col, variable=self.format_var, values=["Best quality"], font=(FONT, 13),
             fg_color=BLUE, button_color="#0A4FD6", button_hover_color="#083EA8",
             dropdown_fg_color=("#FFFFFF", "#1A2230"), corner_radius=16, height=36,
+            state="disabled",
         )
         self.format_menu.pack(fill="x", pady=(4, 0))
 
@@ -654,7 +655,7 @@ class MediaGrabDesktop(ctk.CTk):
             if label not in self.format_map:
                 self.format_map[label] = selector
                 values.append(label)
-        self.format_menu.configure(values=values)
+        self.format_menu.configure(values=values, state="normal")
         self.format_var.set("Best quality")
         meta_bits = [b for b in [preview.uploader, fmt_duration(preview.duration)] if b]
         self.preview_title.configure(text=preview.title)

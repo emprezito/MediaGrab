@@ -358,12 +358,36 @@ fun HomeScreen(
         }
 
         item {
+            // Download-as / Quality are always visible: a pasted link may be an image
+            // post with no video formats, and hiding the dropdowns made Quality unreachable.
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                BrandedDropdown(
+                    caption = "Download as",
+                    value = DownloadMode.entries.firstOrNull { it.name == modeName }?.label ?: "Auto",
+                    options = DownloadMode.entries.map { it.label },
+                    selectedIndex = DownloadMode.entries.indexOfFirst { it.name == modeName },
+                    onSelect = { modeName = DownloadMode.entries[it].name },
+                    modifier = Modifier.weight(1f),
+                )
+                BrandedDropdown(
+                    caption = "Quality",
+                    value = previewFormats.getOrNull(selectedFormat)?.first ?: "Best quality",
+                    options = listOf("Best quality") + previewFormats.map { it.first },
+                    selectedIndex = selectedFormat + 1,
+                    onSelect = { selectedFormat = it - 1 },
+                    enabled = previewFormats.isNotEmpty(),
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+
+        item {
         AnimatedVisibility(visible = previewReady, enter = fadeIn() + expandVertically()) {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 preview?.let { p ->
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Column {
-                            p.thumbnail?.let { thumb ->
+                            (p.thumbnail ?: normalizedUrl.takeIf { looksLikeMediaFile(it) })?.let { thumb ->
                                 AsyncImage(
                                     model = thumb,
                                     contentDescription = p.title,
@@ -382,27 +406,6 @@ fun HomeScreen(
                                 }
                             }
                         }
-                    }
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    BrandedDropdown(
-                        caption = "Download as",
-                        value = DownloadMode.entries.firstOrNull { it.name == modeName }?.label ?: "Auto",
-                        options = DownloadMode.entries.map { it.label },
-                        selectedIndex = DownloadMode.entries.indexOfFirst { it.name == modeName },
-                        onSelect = { modeName = DownloadMode.entries[it].name },
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (previewFormats.isNotEmpty()) {
-                        BrandedDropdown(
-                            caption = "Quality",
-                            value = previewFormats.getOrNull(selectedFormat)?.first ?: "Best quality",
-                            options = listOf("Best quality") + previewFormats.map { it.first },
-                            selectedIndex = selectedFormat + 1,
-                            onSelect = { selectedFormat = it - 1 },
-                            modifier = Modifier.weight(1f),
-                        )
                     }
                 }
 
@@ -434,6 +437,16 @@ fun HomeScreen(
     }
 }
 
+/** True when the URL points straight at a media file (image/video/audio). */
+private fun looksLikeMediaFile(url: String): Boolean {
+    val path = url.substringBefore('?').substringBefore('#').lowercase()
+    val ext = path.substringAfterLast('.', "")
+    return ext in setOf(
+        "mp4", "mkv", "webm", "mov", "m4v", "mp3", "m4a", "wav", "opus", "aac", "ogg", "flac",
+        "jpg", "jpeg", "png", "gif", "webp", "avif",
+    )
+}
+
 /** Branded pill button that opens a dropdown listing all options (with a check on the current one). */
 @Composable
 private fun BrandedDropdown(
@@ -443,11 +456,13 @@ private fun BrandedDropdown(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box(modifier) {
         Button(
             onClick = { expanded = true },
+            enabled = enabled,
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(50),
             contentPadding = PaddingValues(start = 16.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
